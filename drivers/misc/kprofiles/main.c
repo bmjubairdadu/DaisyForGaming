@@ -111,12 +111,12 @@ void kp_set_mode_rollback(unsigned int level, unsigned int duration_ms)
 		return;
 	}
 
-	mutex_lock(&kp_set_mode_rb_lock);
 	if (unlikely(level > 3)) {
 		kp_err("Invalid mode requested, skipping mode change.\n");
 		return;
 	}
 
+	mutex_lock(&kp_set_mode_rb_lock);
 	kp_override_mode = level;
 	kp_override = true;
 	kp_trigger_mode_change_event();
@@ -162,13 +162,13 @@ void kp_set_mode(unsigned int level)
 
 	spin_lock(&kp_set_mode_lock);
 	ret = __kp_set_mode(level);
+	spin_unlock(&kp_set_mode_lock);
 	if (ret) {
 		kp_err("Invalid mode requested, skipping mode change.\n");
 		return;
 	}
 
 	kp_trigger_mode_change_event();
-	spin_unlock(&kp_set_mode_lock);
 }
 
 /**
@@ -210,7 +210,6 @@ int kp_active_mode(void)
 
 	if (unlikely(kp_mode > 3)) {
 		kp_mode = 0;
-		kp_trigger_mode_change_event();
 		kp_err("Invalid value passed, falling back to level 0\n");
 	}
 
@@ -351,12 +350,15 @@ static inline ssize_t kp_mode_store(struct kobject *kobj,
 	if (ret)
 		return ret;
 
+	spin_lock(&kp_set_mode_lock);
 	ret = __kp_set_mode(new_mode);
+	spin_unlock(&kp_set_mode_lock);
 	if (ret) {
 		kp_err("User changed mode is invalid, skipping mode change.\n");
 		return ret;
 	}
 
+	kp_trigger_mode_change_event();
 	return count;
 }
 

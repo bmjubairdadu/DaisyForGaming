@@ -2,7 +2,7 @@
 
 LOG=/data/local/tmp/dfg_tune.log
 say() { echo "$(date '+%H:%M:%S') $*" >> "$LOG"; }
-w() { echo "$2" > "$1" 2>/dev/null; }
+w() { [ -e "$1" ] || return 0; echo "$2" > "$1" 2>/dev/null; }
 
 if [ -f "$LOG" ] && [ "$(wc -c < "$LOG")" -gt 102400 ]; then
   : > "$LOG"
@@ -23,26 +23,8 @@ while [ $i -lt 120 ]; do
 done
 
 sleep 20
-say "DaisyForGaming v1.5 tuning start"
+say "DaisyForGaming v1.7 tuning start"
 
-for c in 0 1 2 3 4 5 6 7; do
-  w "/sys/devices/system/cpu/cpu$c/online" 1
-done
-
-for ctl in /sys/devices/system/cpu/cpu*/core_ctl; do
-  if [ -d "$ctl" ]; then
-    w "$ctl/min_cpus" 4
-  fi
-done
-
-for f in /sys/devices/system/cpu/cpufreq/policy*/scaling_max_freq \
-         /sys/devices/system/cpu/cpu*/cpufreq/scaling_max_freq; do
-  w "$f" 2016000
-done
-for f in /sys/devices/system/cpu/cpufreq/policy*/scaling_min_freq \
-         /sys/devices/system/cpu/cpu*/cpufreq/scaling_min_freq; do
-  w "$f" 652800
-done
 for g in /sys/devices/system/cpu/cpufreq/policy*/scaling_governor \
          /sys/devices/system/cpu/cpu*/cpufreq/scaling_governor; do
   w "$g" schedutil
@@ -56,47 +38,53 @@ for s in /sys/devices/system/cpu/cpufreq/policy*/schedutil \
     w "$s/down_rate_limit_us" 20000
   fi
 done
-say "CPU capped at 2016 MHz, floor 652 MHz, schedutil rate limits configured"
+say "schedutil: up 500 us, down 20000 us"
+
+for ctl in /sys/devices/system/cpu/cpu*/core_ctl; do
+  [ -d "$ctl" ] && w "$ctl/min_cpus" 4
+done
+say "core_ctl: min_cpus = 4"
 
 if [ -e /sys/module/cpu_boost/parameters/boost_mode ]; then
   w /sys/module/cpu_boost/parameters/boost_mode 2
   w /sys/module/cpu_boost/parameters/sched_boost_on_input 0
   w /sys/module/cpu_boost/parameters/input_boost_ms 80
-  say "cpu_boost: boost_mode = 2 (gaming), sched_boost_on_input = 0, input_boost_ms = 80"
+  say "cpu_boost: mode 2, input boost 80 ms"
 fi
 
 if [ -e /sys/module/cpu_boost/parameters/boost_on_charging ]; then
   w /sys/module/cpu_boost/parameters/boost_on_charging 0
-  say "cpu_boost: boost_on_charging = 0"
+  say "cpu_boost: charging boost off"
 fi
 
 w /sys/class/kgsl/kgsl-3d0/devfreq/governor msm-adreno-tz
 w /sys/class/kgsl/kgsl-3d0/min_clock_mhz 216
 w /sys/class/kgsl/kgsl-3d0/devfreq/min_freq 216000000
+w /sys/class/kgsl/kgsl-3d0/force_bus_on 0
+w /sys/class/kgsl/kgsl-3d0/force_clk_on 0
 w /sys/class/kgsl/kgsl-3d0/idle_timer 80
-w /sys/class/kgsl/kgsl-3d0/force_bus_on 1
-say "GPU: msm-adreno-tz, 216 MHz floor, force_bus_on = 1"
+say "GPU: msm-adreno-tz, 216 MHz floor, no forced bus/clock"
 
 if [ -e /dev/stune/top-app/schedtune.boost ]; then
-  w /dev/stune/top-app/schedtune.boost 20
+  w /dev/stune/top-app/schedtune.boost 10
   w /dev/stune/top-app/schedtune.prefer_idle 1
 fi
 if [ -e /dev/stune/foreground/schedtune.boost ]; then
   w /dev/stune/foreground/schedtune.boost 5
   w /dev/stune/foreground/schedtune.prefer_idle 1
 fi
-w /proc/sys/kernel/sched_walt_rotate_big_tasks 1 2>/dev/null
+say "schedtune: top-app 10, foreground 5"
 
 for cg in /dev/cpuset; do
   if [ -d "$cg" ]; then
     [ -d "$cg/top-app" ] && w "$cg/top-app/cpus" 0-7
     [ -d "$cg/foreground" ] && w "$cg/foreground/cpus" 0-7
     [ -d "$cg/background" ] && w "$cg/background/cpus" 0-3
-    [ -d "$cg/system-background" ] && w "$cg/system-background/cpus" 0-7
+    [ -d "$cg/system-background" ] && w "$cg/system-background/cpus" 0-3
     [ -d "$cg/restricted" ] && w "$cg/restricted/cpus" 0-3
   fi
 done
-say "CPUSets and Schedtune optimized"
+say "cpusets: background restricted to 0-3"
 
 for irq in $(grep -iE "goodix|focaltech|ft5x06|synaptics|fts" /proc/interrupts 2>/dev/null | awk '{print $1}' | tr -d ':'); do
   w "/proc/irq/$irq/smp_affinity_list" "0-3"
@@ -112,29 +100,33 @@ for q in /sys/block/mmcblk*/queue /sys/block/dm-*/queue; do
 done
 say "storage: read_ahead 256 KB, nr_requests 128, deadline"
 
-if [ -b /dev/block/zram0 ]; then
-  ALG=$(cat /sys/block/zram0/comp_algorithm 2>/dev/null | tr '\n' ' ')
-  case "$ALG" in
-    *"[lz4]"*) say "comp_algorithm = lz4 (already active)" ;;
-    *) echo lz4 > /sys/block/zram0/comp_algorithm 2>/dev/null \
-        || echo 1 > /sys/block/zram0/comp_algorithm 2>/dev/null \
-        && say "comp_algorithm = lz4 (applied)" ;;
-  esac
-  n=0
-  while [ $n -lt 6 ]; do
-    if grep -q "zram0" /proc/swaps 2>/dev/null; then
-      say "zram swap active"
-      break
+if [ -e /sys/block/zram0 ]; then
+  if grep -q zram0 /proc/swaps 2>/dev/null; then
+    say "zram0: swap already active"
+  else
+    ALG=$(cat /sys/block/zram0/comp_algorithm 2>/dev/null)
+    case "$ALG" in
+      *"[lz4]"*) ;;
+      *) w /sys/block/zram0/comp_algorithm lz4 ;;
+    esac
+    n=0
+    while [ $n -lt 6 ]; do
+      if mkswap /dev/block/zram0 >/dev/null 2>&1 && swapon /dev/block/zram0 >/dev/null 2>&1; then
+        break
+      fi
+      n=$((n+1))
+      [ $n -lt 6 ] && sleep 5
+    done
+    if grep -q zram0 /proc/swaps 2>/dev/null; then
+      say "zram0: swap enabled"
+    else
+      say "zram0: swap enable failed"
     fi
-    mkswap /dev/block/zram0 >/dev/null 2>&1
-    swapon /dev/block/zram0 >/dev/null 2>&1
-    n=$((n+1))
-    [ $n -lt 6 ] && sleep 5
-  done
+  fi
 fi
 
-w /proc/sys/vm/swappiness 60
-w /proc/sys/vm/vfs_cache_pressure 60
+w /proc/sys/vm/swappiness 100
+w /proc/sys/vm/vfs_cache_pressure 100
 w /proc/sys/vm/dirty_ratio 20
 w /proc/sys/vm/dirty_background_ratio 5
 w /proc/sys/vm/dirty_expire_centisecs 200
@@ -148,16 +140,13 @@ w /proc/sys/net/core/rmem_default 262144
 w /proc/sys/net/core/wmem_default 262144
 w /proc/sys/net/ipv4/tcp_rmem "4096 131072 6291456"
 w /proc/sys/net/ipv4/tcp_wmem "4096 65536 4194304"
-w /proc/sys/net/ipv4/tcp_low_latency 0 2>/dev/null
-w /proc/sys/net/ipv4/tcp_fastopen 0 2>/dev/null
-w /proc/sys/net/ipv4/tcp_slow_start_after_idle 0 2>/dev/null
-w /proc/sys/net/ipv4/tcp_mtu_probing 1 2>/dev/null
-w /proc/sys/net/ipv4/tcp_notsent_lowat 16384 2>/dev/null
-w /proc/sys/net/ipv4/tcp_tw_reuse 1 2>/dev/null
-w /proc/sys/net/core/default_qdisc fq 2>/dev/null
-w /proc/sys/net/ipv4/tcp_congestion_control bbr 2>/dev/null || \
-w /proc/sys/net/ipv4/tcp_congestion_control cubic 2>/dev/null
-say "Network, BBR + fq pacing and TCP streaming buffers optimized"
+w /proc/sys/net/ipv4/tcp_slow_start_after_idle 0
+w /proc/sys/net/ipv4/tcp_mtu_probing 1
+w /proc/sys/net/ipv4/tcp_notsent_lowat 16384
+w /proc/sys/net/ipv4/tcp_tw_reuse 1
+w /proc/sys/net/core/default_qdisc fq
+w /proc/sys/net/ipv4/tcp_congestion_control bbr
+say "network: BBR + fq, 6 MB receive buffers"
 
 settings put global charging_sounds_enabled 0 2>/dev/null
 settings put secure charging_sounds_enabled 0 2>/dev/null
@@ -174,4 +163,4 @@ fi
 
 say "gov: $(cat /sys/devices/system/cpu/cpu0/cpufreq/scaling_governor 2>/dev/null)"
 say "min: $(cat /sys/devices/system/cpu/cpu0/cpufreq/scaling_min_freq 2>/dev/null) max: $(cat /sys/devices/system/cpu/cpu0/cpufreq/scaling_max_freq 2>/dev/null)"
-say "DaisyForGaming v1.5 boot tuning completed"
+say "DaisyForGaming v1.7 boot tuning completed"

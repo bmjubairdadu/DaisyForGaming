@@ -4,7 +4,7 @@
 [![Device](https://img.shields.io/badge/Device-Xiaomi%20Mi%20A2%20Lite%20(daisy)-0078d4.svg?style=flat-square)](https://github.com/bmjubairdadu/DaisyForGaming)
 [![Platform](https://img.shields.io/badge/Platform-Qualcomm%20Snapdragon%20625-e65100.svg?style=flat-square)](https://github.com/bmjubairdadu/DaisyForGaming)
 [![Compiler](https://img.shields.io/badge/Compiler-Clang%2021.1.8%20%2B%20LLD-5c2d91.svg?style=flat-square)](https://github.com/bmjubairdadu/DaisyForGaming)
-[![Release](https://img.shields.io/badge/Version-v1.5%20Stable-008000.svg?style=flat-square)](https://github.com/bmjubairdadu/DaisyForGaming/releases)
+[![Release](https://img.shields.io/badge/Version-v1.7%20Stable-008000.svg?style=flat-square)](https://github.com/bmjubairdadu/DaisyForGaming/releases)
 [![Developer](https://img.shields.io/badge/Developer-JUBAIR%20HOSEN-1f2328.svg?style=flat-square)](https://github.com/bmjubairdadu)
 [![License](https://img.shields.io/badge/License-GPL%202.0-d32f2f.svg?style=flat-square)](COPYING)
 
@@ -60,16 +60,22 @@
 * **Zero Anti-Cheat Detection:** Game security systems (Free Fire, Mobile Legends, PUBG Mobile) inspect kernel integrity without detecting unauthorized symbols or modifications.
 * **Root Flexibility:** Compatible with standard Magisk or post-flash boot patching via FolkPatch / KernelPatch.
 
-### 6. Video Streaming and Network Buffer Optimization (v1.5)
+### 6. Thermal Smoothness and Boost Fixes (v1.7)
+* **Gradual Thermal Throttling:** CPU and GPU now step down one frequency level at a time from 85 deg C (5 deg C hysteresis). Before, they ran unthrottled to 95 deg C and could hit the 105 deg C per-core clamp, which dropped cores to minimum frequency and caused sudden FPS drops.
+* **DDR Boost Leak Fixed:** A missing brace in `kernel/cgroup.c` boosted the memory bus on every cgroup move. The boost now runs only on app launch.
+* **Lock Bugs Fixed:** kprofiles returned with a spinlock or mutex held on invalid input. cpu-boost had a NULL dereference and updated every CPU on every touch.
+* **Buildable Tree:** Header and source files the build needs, which were never committed, are now in the repository.
+
+### 7. Video Streaming and Network Buffer Optimization (v1.5)
 * **Buffer Depletion Elimination:** TCP receive and transmit buffers scaled to 6 MB (`rmem_max`, `wmem_max`, `tcp_rmem` 6 MB, `tcp_wmem` 4 MB) with default Google BBR congestion control and Fair Queueing (`fq`) packet pacing.
 * **Continuous Streaming Stability:** Disabled `tcp_slow_start_after_idle` (`= 0`) and enabled `tcp_mtu_probing` (`= 1`) to eliminate sudden buffer stalls and frame freezing on Facebook, YouTube, TikTok, and live media streams.
 * **Safe Fsync & Data Integrity:** Completely removed unsafe `CONFIG_DYNAMIC_FSYNC` and restored vanilla Linux 4.9 `fsync()`, `fdatasync()`, and `sync_file_range()` syscalls to protect against 0-byte file corruption during unexpected power loss.
 
-### 7. External Storage and Hardware Detection (v1.5)
+### 8. External Storage and Hardware Detection (v1.5)
 * **MicroSD Card Detection Fix:** Corrected Card Detect (CD) GPIO polarity in `msm8953-qrd-sku3-daisy.dts` and `sakura-qrd.dtsi` (`cd-gpios = <&tlmm 133 0x0>`) with DDR50 bus speed mode, ensuring MicroSD cards mount cleanly on boot and custom recovery.
 * **PM8953 Thermal Zone Driver:** Enabled `pm8953_tz` in Device Tree, providing accurate battery and PMIC temperature reporting on `thermal_zone2`.
 
-### 8. Scheduler and Ultra-Smooth Launch Tuning (v1.4)
+### 9. Scheduler and Ultra-Smooth Launch Tuning (v1.4)
 * **Dynamic Fork Boost:** Connected zygote process spawning to CPU input boost (`cpu_input_boost_kick_max` 150 ms) in `_do_fork()`, eliminating stutter during cold application launch.
 * **Balanced Frequencies:** All 8 Cortex-A53 cores idle smoothly at 652 MHz floor and scale dynamically to 2.016 GHz ceiling with schedutil governor (500 us up-rate limit, 20 ms down-rate limit).
 
@@ -79,16 +85,16 @@
 
 | Package | Size | SHA256 Checksum |
 |:---|:---|:---|
-| **`DaisyForGaming-v1.5-Gaming-11-26-2026.zip`** | 16.5 MiB (17,286,715 bytes) | `28d5b8b318effda182d9926c514f78a98686a9da60eb1c497fd07e9540ae3a27` |
+| **`DaisyForGaming-v1.7-Gaming-12-10-2026.zip`** | 15.3 MiB (16,039,831 bytes) | `ec4fd325cc3d29a3e1783e90aaadcf9300885cbf812692596d4f821d6e7a9e95` |
 
-Release assets can be downloaded directly from the [GitHub Releases](https://github.com/bmjubairdadu/DaisyForGaming/releases/tag/v1.5) section.
+Release assets can be downloaded directly from the [GitHub Releases](https://github.com/bmjubairdadu/DaisyForGaming/releases/tag/v1.7) section.
 
 ---
 
 ## Installation
 
 ### Custom Recovery (TWRP / OrangeFox)
-1. Download **`DaisyForGaming-v1.5-Gaming-11-26-2026.zip`** to internal storage or an SD card.
+1. Download **`DaisyForGaming-v1.7-Gaming-12-10-2026.zip`** to internal storage or an SD card.
 2. Reboot into recovery mode.
 3. Recommended: Create a backup of your active `boot` partition.
 4. Navigate to **Install**, select the zip archive, and confirm flash.

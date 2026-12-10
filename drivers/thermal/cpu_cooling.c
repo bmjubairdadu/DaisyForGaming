@@ -724,7 +724,6 @@ static int cpufreq_set_cur_state(struct thermal_cooling_device *cdev,
 	unsigned int cpu = cpumask_any(&cpufreq_device->allowed_cpus);
 	struct cpumask policy_online_cpus;
 	unsigned int clip_freq;
-	unsigned long prev_state;
 	struct device *cpu_dev;
 	int ret = 0;
 
@@ -732,21 +731,16 @@ static int cpufreq_set_cur_state(struct thermal_cooling_device *cdev,
 	if (WARN_ON(state > cpufreq_device->max_level))
 		return -EINVAL;
 
+	if (state >= cpufreq_device->max_level)
+		state = cpufreq_device->max_level - 1;
+
 	/* Check if the old cooling action is same as new cooling action */
 	if (cpufreq_device->cpufreq_state == state)
 		return 0;
 
 	mutex_lock(&core_isolate_lock);
-	prev_state = cpufreq_device->cpufreq_state;
 	cpufreq_device->cpufreq_state = state;
 	mutex_unlock(&core_isolate_lock);
-	/* DaisyForGaming: Never isolate CPU cores under thermal mitigation.
-	 * Isolating cores drops performance and forces remaining cores to 100%,
-	 * causing extreme stuttering and overheating. Keep all 8 cores online
-	 * and clamp state to max_level - 1.
-	 */
-	if (state >= cpufreq_device->max_level)
-		state = cpufreq_device->max_level - 1;
 
 	if (cpumask_test_and_clear_cpu(cpu, &cpus_isolated_by_thermal))
 		sched_unisolate_cpu(cpu);

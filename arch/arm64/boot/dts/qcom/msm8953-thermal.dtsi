@@ -275,8 +275,8 @@
 		thermal-governor = "step_wise";
 		trips {
 			gpu_trip0: gpu-trip0 {
-				temperature = <95000>;
-				hysteresis = <0>;
+				temperature = <85000>;
+				hysteresis = <5000>;
 				type = "passive";
 			};
 		};
@@ -291,13 +291,13 @@
 	};
 
 	deca-cpu-max-step {
-		polling-delay-passive = <50>;
+		polling-delay-passive = <100>;
 		polling-delay = <100>;
 		thermal-governor = "step_wise";
 		trips {
 			cpu_trip:cpu-trip {
-				temperature = <95000>;
-				hysteresis = <0>;
+				temperature = <85000>;
+				hysteresis = <5000>;
 				type = "passive";
 			};
 		};

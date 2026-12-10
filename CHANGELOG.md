@@ -2,6 +2,35 @@
 
 All notable changes to the **DaisyForGaming** kernel for the Xiaomi Mi A2 Lite (`daisy`) are documented here.
 
+## v1.7 (2026-12-10) — Thermal Smoothness, Boost Fixes and Buildable Tree
+
+### Thermal
+- **Gradual CPU and GPU throttling at 85 deg C.** `deca-cpu-max-step` and `gpu1-step` now step down one frequency level at a time from 85 deg C, with 5 deg C hysteresis. Before, nothing happened until 95 deg C. Cores could then reach the 105 deg C per-core trip, which clamps them to minimum frequency until they cool to 90 deg C. That clamp caused the sudden FPS drops after long gaming sessions.
+- **Cooling state clamp fixed** in `cpu_cooling.c`: the state is clamped to `max_level - 1` before it is compared with the current state, so a repeated request for the maximum level is not applied again.
+
+### Memory
+- `CONFIG_PRLMK` depends on `!PSI`, and PSI is enabled, so PRLMK is not built into this kernel (it was not in v1.5 either). Low-memory kills are done by Android's userspace `lmkd` using PSI. PRLMK is left unchanged.
+
+### Boost and scheduler
+- **`kernel/cgroup.c`: the DDR bus boost ran on every cgroup move.** A missing brace meant `devfreq_boost_kick_max()` ran on every write to `cgroup.procs` or `tasks`. Android writes to these constantly, so the memory bus was boosted far more often than intended, which wasted power and made heat. The boost now runs only when a zygote child moves to `top-app`, which is an app launch. The CPU part of that boost called `cpu_input_boost_kick_max()`, which is a no-op in this config. It now uses `cpu_boost_kick_max()`.
+- **kprofiles lock leaks fixed.** `kp_set_mode()` returned with the spinlock held when it got an invalid level, and `kp_set_mode_rollback()` returned with the mutex held. Either could freeze the next caller. The blocking notifier is no longer called under a spinlock. A sysfs `kp_mode` write now notifies listeners.
+- **cpu-boost.c fixes:** a NULL dereference in `input_boost_freq` parsing, `boost_mode` 0 no longer turns off input boost permanently, the policy minimum is taken from all CPUs in the cluster, a failed input handler registration is reported, and a touch updates each cpufreq policy once instead of once per CPU (2 updates instead of 8). If the boost is already active, a touch only extends it.
+- **schedutil** now ignores stale utilization from CPUs that have not reported within one WALT window.
+
+### Build and repository
+- **The committed tree did not build.** `include/linux/cpu_boost.h`, `include/linux/xarray.h`, `include/asm-generic/kprobes.h`, `include/crypto/acompress.h`, `include/crypto/internal/acompress.h`, `include/crypto/internal/scompress.h` and `kernel/irq/sbalance.c` were never committed. They are now tracked, and `dfg_build.sh` checks for them.
+- `CONFIG_BUG` is enabled again: a kernel bug now produces an oops and a log instead of an infinite loop on one CPU.
+- `CONFIG_DYNAMIC_DEBUG` is disabled. Tracer options that never took effect were removed from the defconfig overlay, along with the comment lines.
+- Dead `skip_initramfs` code was removed from `init/initramfs.c`.
+- `dfg_build.sh` and `dfg_zip.sh` work from any checkout path (`SRC`, `KOUT`, `IMAGE`, `AK3BASE`).
+- AnyKernel3 device check is on (`daisy`, `daisy_sprout`, `sakura`).
+
+### Boot tuning (`dfg_tune.sh`)
+- Swappiness is set to 100 to match the kernel default since v1.2. The old script set it back to 60 at boot.
+- GPU: 216 MHz floor kept, `force_bus_on` and `force_clk_on` turned off, so the DDR bus vote drops when the GPU is idle.
+- `top-app` schedtune boost lowered from 20 to 10. `system-background` restricted to CPUs 0-3.
+- Writes are skipped when a node does not exist, and zram swap is enabled only if it is not active yet.
+
 ## v1.3 (2026-11-21) — Gaming Performance, SD Card, Video & Thermal Balance
 
 ### External SD Card and Storage

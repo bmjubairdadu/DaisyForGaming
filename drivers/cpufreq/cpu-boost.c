@@ -153,14 +153,6 @@ static void apply_boost_mode(void)
 	unsigned int big = IB_FREQ_BIG_DEFAULT;
 	int cpu;
 
-	if (input_boost_user_off) {
-		input_boost_enabled = false;
-	} else {
-		input_boost_enabled = true;
-		if (boost_mode == 0)
-			input_boost_user_off = true;
-	}
-
 	switch (boost_mode) {
 	case 0:
 		input_boost_enabled = false;
@@ -168,6 +160,7 @@ static void apply_boost_mode(void)
 		big = 0;
 		break;
 	case 2:
+		input_boost_enabled = !input_boost_user_off;
 		little = 1401600;
 		big = 1689600;
 		input_boost_ms = 80;
@@ -176,6 +169,7 @@ static void apply_boost_mode(void)
 	case 1:
 	default:
 		boost_mode = 1;
+		input_boost_enabled = !input_boost_user_off;
 		little = IB_FREQ_LITTLE_DEFAULT;
 		big = IB_FREQ_BIG_DEFAULT;
 		input_boost_ms = IB_MS_DEFAULT;
@@ -202,6 +196,10 @@ static int set_boost_mode(const char *buf, const struct kernel_param *kp)
 
 	if (kstrtouint(buf, 0, &val) || val > 2)
 		return -EINVAL;
+
+	if (val)
+		input_boost_user_off = false;
+
 	boost_mode = val;
 	apply_boost_mode();
 	return 0;
@@ -262,6 +260,8 @@ static int set_input_boost_freq(const char *buf, const struct kernel_param *kp)
 
 		per_cpu(sync_info, cpu).input_boost_freq = val;
 		cp = strchr(cp, ' ');
+		if (!cp)
+			break;
 		cp++;
 	}
 
@@ -307,12 +307,17 @@ static int boost_adjust_notify(struct notifier_block *nb, unsigned long val,
 				void *data)
 {
 	struct cpufreq_policy *policy = data;
-	unsigned int cpu = policy->cpu;
-	struct cpu_sync *s = &per_cpu(sync_info, cpu);
-	unsigned int ib_min = s->input_boost_min;
+	struct cpu_sync *s;
+	unsigned int cpu, ib_min = 0;
 
 	switch (val) {
 	case CPUFREQ_ADJUST:
+		for_each_cpu(cpu, policy->related_cpus) {
+			s = &per_cpu(sync_info, cpu);
+			if (s->input_boost_min > ib_min)
+				ib_min = s->input_boost_min;
+		}
+
 		if (!ib_min)
 			break;
 
@@ -320,13 +325,13 @@ static int boost_adjust_notify(struct notifier_block *nb, unsigned long val,
 			ib_min = policy->max;
 
 		pr_debug("CPU%u policy min before boost: %u kHz\n",
-			 cpu, policy->min);
-		pr_debug("CPU%u boost min: %u kHz\n", cpu, ib_min);
+			 policy->cpu, policy->min);
+		pr_debug("CPU%u boost min: %u kHz\n", policy->cpu, ib_min);
 
 		cpufreq_verify_within_limits(policy, ib_min, UINT_MAX);
 
 		pr_debug("CPU%u policy min after boost: %u kHz\n",
-			 cpu, policy->min);
+			 policy->cpu, policy->min);
 		break;
 	}
 
@@ -339,12 +344,18 @@ static struct notifier_block boost_adjust_nb = {
 
 static void update_policy_online(void)
 {
-	unsigned int i;
+	struct cpufreq_policy *policy;
+	unsigned int i, owner;
 
-	
 	get_online_cpus();
 	for_each_online_cpu(i) {
-		pr_debug("Updating policy for CPU%d\n", i);
+		policy = cpufreq_cpu_get(i);
+		if (!policy)
+			continue;
+		owner = policy->cpu;
+		cpufreq_cpu_put(policy);
+		if (owner != i)
+			continue;
 		cpufreq_update_policy(i);
 	}
 	put_online_cpus();
@@ -377,8 +388,8 @@ static void do_input_boost(struct kthread_work *work)
 {
 	unsigned int i, ret;
 	struct cpu_sync *i_sync_info;
+	bool changed = false;
 
-	
 	if (!boost_on_charging && usb_charger_online())
 		return;
 
@@ -388,16 +399,16 @@ static void do_input_boost(struct kthread_work *work)
 		sched_boost_active = false;
 	}
 
-	
-	pr_debug("Setting input boost min for all CPUs\n");
 	for_each_possible_cpu(i) {
 		i_sync_info = &per_cpu(sync_info, i);
-		if (i_sync_info->input_boost_freq > i_sync_info->input_boost_min)
+		if (i_sync_info->input_boost_freq > i_sync_info->input_boost_min) {
 			i_sync_info->input_boost_min = i_sync_info->input_boost_freq;
+			changed = true;
+		}
 	}
 
-	
-	update_policy_online();
+	if (changed)
+		update_policy_online();
 
 	
 	if (sched_boost_on_input > 0) {
@@ -569,6 +580,9 @@ static int cpu_boost_init(void)
 	cpufreq_register_notifier(&boost_adjust_nb, CPUFREQ_POLICY_NOTIFIER);
 
 	ret = input_register_handler(&cpuboost_input_handler);
-	return 0;
+	if (ret)
+		pr_err("cpu-boost: failed to register input handler: %d\n", ret);
+
+	return ret;
 }
 late_initcall(cpu_boost_init);

@@ -77,3 +77,26 @@
 - **Banner:** `Linux version 4.9.337-DaisyForGaming (JUBAIR_HOSEN@DaisyForGaming) #18 SMP PREEMPT Thu Nov 26 10:05:00 +06 2026`
 - **Verification:** 0 warnings, 0 errors, 0 KSU strings, 0 SusFS strings, boots cleanly to sys.boot_completed=1, zero comments throughout codebase.
 
+
+---
+
+## Identified Issues & Solutions for v1.7 (Thermal, Boost & Buildable Tree Release)
+1. **Sudden FPS Drop After Long Gaming**:
+   - Cause: CPU/GPU passive trips at 95 deg C with no hysteresis; cores reached the 105 deg C per-core trip and were clamped to minimum frequency until 90 deg C.
+   - Fix: `deca-cpu-max-step` and `gpu1-step` trips at 85 deg C with 5 deg C hysteresis, CPU passive polling 100 ms.
+2. **DDR Boost on Every Cgroup Move**:
+   - Cause: missing brace in `kernel/cgroup.c` ran `devfreq_boost_kick_max()` unconditionally; CPU boost used the no-op `cpu_input_boost_kick_max()`.
+   - Fix: boost only on zygote child to `top-app`, via `cpu_boost_kick_max()`.
+3. **Lock Leaks and Boost Bugs**: kprofiles spinlock/mutex leaks fixed; cpu-boost NULL dereference, sticky user-off and per-CPU policy updates fixed.
+4. **Tree Did Not Build From Git**: `cpu_boost.h`, `xarray.h`, `asm-generic/kprobes.h`, crypto acomp/scomp, `lz4armv8`, `sbalance.c` were untracked; added and checked in `dfg_build.sh`.
+5. **PRLMK Is Not Built**: `CONFIG_PRLMK` depends on `!PSI`; PSI is on, so userspace lmkd (PSI) does low-memory kills.
+6. **Windows Worktree Note**: `drivers/gpu/drm/nouveau/nvkm/subdev/i2c/aux.c` and `aux.h` cannot exist on Windows (reserved name) and show as deleted in a Windows checkout; never commit that deletion.
+
+## Build #19 Metrics & Verification (v1.7)
+- **Status:** Built successfully; not yet flashed on device
+- **Kernel Image:** `Image.gz-dtb` (13,471,922 bytes)
+- **Recovery Zip:** `DaisyForGaming-v1.7-Gaming-12-10-2026.zip` (16,039,831 bytes)
+- **SHA256:** `ec4fd325cc3d29a3e1783e90aaadcf9300885cbf812692596d4f821d6e7a9e95`
+- **Compiler:** Ubuntu Clang 21.1.8 + LLD 21.1.8
+- **Banner:** `Linux version 4.9.337-DaisyForGaming (JUBAIR_HOSEN@DaisyForGaming) #19 SMP PREEMPT Thu Dec 10 18:20:16 +0600 2026`
+- **Verification:** 0 warnings, 0 errors, 0 KSU strings, 0 SusFS strings, DTB trips 85 deg C / 5 deg C hysteresis confirmed, zip testzip clean.

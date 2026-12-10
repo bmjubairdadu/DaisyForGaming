@@ -3018,9 +3018,12 @@ static ssize_t __cgroup_procs_write(struct kernfs_open_file *of, char *buf,
 	/* This covers boosting for app launches and app transitions */
 	if (!ret && !threadgroup &&
 			!strcmp(of->kn->parent->name, "top-app") &&
-			task_is_zygote(tsk->parent))
-	cpu_input_boost_kick_max(256);
-	devfreq_boost_kick_max(DEVFREQ_MSM_CPUBW, period);
+			task_is_zygote(tsk->parent)) {
+#ifdef CONFIG_CPU_BOOST
+		cpu_boost_kick_max(period);
+#endif
+		devfreq_boost_kick_max(DEVFREQ_MSM_CPUBW, period);
+	}
 
 	put_task_struct(tsk);
 	goto out_unlock_threadgroup;
